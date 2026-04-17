@@ -1,0 +1,956 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>MECHA MAYHEM</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&display=swap');
+        
+        html, body {
+            margin: 0;
+            padding: 0;
+            background: #000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            width: 100vw;
+            font-family: 'Courier Prime', monospace;
+            overflow: hidden;
+            touch-action: none;
+            image-rendering: pixelated;
+        }
+        canvas {
+            border: 6px solid #111;
+            box-shadow: 0 0 30px #0ff, 0 0 70px #f0f;
+            image-rendering: crisp-edges;
+            background: #000;
+            display: block;
+            touch-action: none;
+        }
+        #ui {
+            position: absolute;
+            top: 15px;
+            left: 0;
+            right: 0;
+            display: flex;
+            justify-content: space-between;
+            padding: 0 30px;
+            pointer-events: none;
+            color: #0ff;
+            text-shadow: 0 0 8px #0ff;
+            font-size: 22px;
+            font-weight: bold;
+            z-index: 10;
+        }
+        #title {
+            position: absolute;
+            top: 8px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #f0f;
+            font-size: 38px;
+            text-shadow: 0 0 18px #f0f, 0 0 35px #0ff;
+            letter-spacing: 5px;
+            pointer-events: none;
+            z-index: 10;
+        }
+        #instructions {
+            position: absolute;
+            bottom: 15px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 255, 255, 0.12);
+            padding: 8px 25px;
+            border-radius: 18px;
+            border: 2px solid #0ff;
+            color: #0ff;
+            font-size: 16px;
+            text-align: center;
+            max-width: 620px;
+            pointer-events: none;
+            z-index: 10;
+        }
+        #mobileControls {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 280px;
+            display: none;
+            z-index: 30;
+            pointer-events: none;
+        }
+        #joystickContainer {
+            position: absolute;
+            left: 25px;
+            bottom: 25px;
+            background: rgba(0, 255, 255, 0.18);
+            border: 9px solid #0ff;
+            border-radius: 50%;
+            pointer-events: all;
+            touch-action: none;
+        }
+        #joystickInner {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            background: #0ff;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 0 25px #0ff;
+            transition: transform 0.03s linear;
+        }
+        .attackBtn {
+            background: #111133;
+            color: #0ff;
+            border: 7px solid #0ff;
+            font-size: 21px;
+            font-weight: bold;
+            border-radius: 22px;
+            box-shadow: 0 0 22px #0ff;
+            pointer-events: all;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            line-height: 1.05;
+            touch-action: none;
+            user-select: none;
+        }
+        .attackBtn.drive { 
+            border-color: #ff0; 
+            color: #ff0; 
+            box-shadow: 0 0 22px #ff0; 
+        }
+        #attackButtons {
+            position: absolute;
+            right: 25px;
+            bottom: 25px;
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 16px;
+            pointer-events: all;
+        }
+        .prevent-select {
+            -webkit-user-select: none;
+            -moz-user-select: none;
+            -ms-user-select: none;
+            user-select: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas" width="1280" height="720"></canvas>
+    <div id="title">MECHA MAYHEM</div>
+    <div id="ui" style="display:none">
+        <div>YOU<br><span id="p1health" style="color:#0f0;">100</span> <span id="p1combo" style="color:#ff0;font-size:21px;"></span></div>
+        <div style="color:#f0f;font-size:26px;">VS CPU</div>
+        <div style="text-align:right">CPU<br><span id="p2health" style="color:#0f0;">100</span></div>
+    </div>
+    <div id="instructions" style="display:none"></div>
+
+    <div id="mobileControls">
+        <div id="joystickContainer">
+            <div id="joystickInner"></div>
+        </div>
+        <div id="attackButtons">
+            <div class="attackBtn prevent-select" id="btnLight">LIGHT<br><small>J</small></div>
+            <div class="attackBtn prevent-select" id="btnMedium">MED<br><small>K</small></div>
+            <div class="attackBtn prevent-select" id="btnSpecial">SPECIAL<br><small>L</small></div>
+            <div class="attackBtn drive prevent-select" id="btnDrive">DRIVE<br><small>F</small></div>
+        </div>
+    </div>
+
+    <input type="file" id="customUpload" accept=".json" style="display:none">
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d', { alpha: true });
+        
+        const BASE_W = 1280;
+        const BASE_H = 720;
+        const GRAVITY = 0.87;
+        const GROUND_Y = 520;
+        
+        let gameState = 'title';
+        let selectedPlayerChar = null;
+        let selectedStage = null;
+        
+        let roster = [
+            { id: 1, name: "WINGED FREEDOM", type: "mech", colorMain: "#e0e0ff", colorAccent: "#c040ff", hasWings: true, draw: drawMecha },
+            { id: 2, name: "AGE-1 GRANSA", type: "mech", colorMain: "#2040a0", colorAccent: "#ff4040", hasWings: false, draw: drawMecha },
+            { id: 3, name: "RED ZAKU", type: "mech", colorMain: "#a02020", colorAccent: "#ffff40", hasWings: false, draw: drawMecha },
+            { id: 4, name: "BLUE DOM", type: "mech", colorMain: "#204080", colorAccent: "#00ffff", hasWings: false, draw: drawMecha },
+            { id: 5, name: "GOLD STRIKE", type: "mech", colorMain: "#ffd700", colorAccent: "#ff8000", hasWings: true, draw: drawMecha },
+            { id: 6, name: "PURPLE DEATHSCYTHE", type: "mech", colorMain: "#602080", colorAccent: "#00ff80", hasWings: true, draw: drawMecha },
+            { id: 7, name: "FIRE WYRM", type: "dragon", element: "fire", colorMain: "#ff4400", colorAccent: "#ffff00", draw: drawDragon },
+            { id: 8, name: "ICE DRAKE", type: "dragon", element: "ice", colorMain: "#00ccff", colorAccent: "#ffffff", draw: drawDragon },
+            { id: 9, name: "SHADOW WYRM", type: "dragon", element: "shadow", colorMain: "#440066", colorAccent: "#aa00ff", draw: drawDragon },
+            { id: 10, name: "THUNDER DRAKE", type: "dragon", element: "lightning", colorMain: "#ffee00", colorAccent: "#00ffcc", draw: drawDragon },
+            { id: 11, name: "VOID SERPENT", type: "dragon", element: "void", colorMain: "#112233", colorAccent: "#88ffcc", draw: drawDragon }
+        ];
+        
+        let customCharacters = [];
+        let stages = [
+            { id: 1, name: "MECH ARENA", bgColor: "#0a0a1f", floorColor: "#222233", extra: "grid" },
+            { id: 2, name: "DRAGON NEST", bgColor: "#112200", floorColor: "#334411", extra: "trees" },
+            { id: 3, name: "BLAZBLUE CITY", bgColor: "#220022", floorColor: "#551155", extra: "neon" },
+            { id: 4, name: "SPACE COLONY", bgColor: "#000022", floorColor: "#113355", extra: "stars" },
+            { id: 5, name: "ANCIENT RUINS", bgColor: "#331100", floorColor: "#664422", extra: "ruins" }
+        ];
+        
+        let player = { x: 300, y: GROUND_Y - 180, vx: 0, vy: 0, width: 110, height: 180, health: 100, combo: 0, comboTimer: 0,
+            colorMain: "#e0e0ff", colorAccent: "#c040ff", facing: 1, state: 'idle', frame: 0,
+            attackCooldown: 0, specialCooldown: 0, driveCooldown: 0, charData: null };
+        
+        let cpu = { x: 880, y: GROUND_Y - 180, vx: 0, vy: 0, width: 110, height: 180, health: 100, combo: 0, comboTimer: 0,
+            colorMain: "#2040a0", colorAccent: "#ff4040", facing: -1, state: 'idle', frame: 0,
+            attackCooldown: 0, specialCooldown: 0, driveCooldown: 0, charData: null };
+        
+        let keys = {};
+        let projectiles = [];
+        let particles = [];
+        let gameOver = false;
+        let winner = '';
+        
+        // CONTINUOUS CAMPAIGN
+        let currentBattle = 1;
+        let maxBattles = 8;
+        let roundsPlayed = 0;
+        let roundWinsP = 0;
+        let roundWinsC = 0;
+        let message = '';
+        let messageTimer = 0;
+        let isRoundOver = false;
+        
+        let joystickActive = false;
+        let joystickBaseX = 0, joystickBaseY = 0;
+        
+        // ADAPTIVE CONTROL SCALING
+        let controlScale = 1;
+        
+        function resizeCanvas() {
+            const aspect = BASE_W / BASE_H;
+            let w = window.innerWidth;
+            let h = window.innerHeight * 0.98;
+            
+            if (w / h > aspect) w = Math.floor(h * aspect);
+            else h = Math.floor(w / aspect);
+            
+            canvas.style.width = `${w}px`;
+            canvas.style.height = `${h}px`;
+            
+            // Adaptive controls
+            controlScale = Math.max(0.75, Math.min(1.45, window.innerWidth / 820));
+            resizeControls();
+        }
+        
+        function resizeControls() {
+            const jc = document.getElementById('joystickContainer');
+            const ji = document.getElementById('joystickInner');
+            const btns = document.querySelectorAll('.attackBtn');
+            
+            // Joystick
+            const jsSize = Math.floor(210 * controlScale);
+            jc.style.width = `${jsSize}px`;
+            jc.style.height = `${jsSize}px`;
+            ji.style.width = `${Math.floor(78 * controlScale)}px`;
+            ji.style.height = `${Math.floor(78 * controlScale)}px`;
+            
+            // Buttons
+            const btnSize = Math.floor(105 * controlScale);
+            btns.forEach(btn => {
+                btn.style.width = `${btnSize}px`;
+                btn.style.height = `${btnSize}px`;
+                btn.style.fontSize = `${Math.floor(21 * controlScale)}px`;
+            });
+            
+            // Gap & position
+            const gap = Math.floor(16 * controlScale);
+            document.getElementById('attackButtons').style.gap = `${gap}px`;
+            
+            // Fine-tune positions for very small / very large screens
+            const leftPos = Math.max(20, Math.floor(25 * controlScale));
+            const bottomPos = Math.max(20, Math.floor(25 * controlScale));
+            jc.style.left = `${leftPos}px`;
+            jc.style.bottom = `${bottomPos}px`;
+            document.getElementById('attackButtons').style.right = `${leftPos}px`;
+            document.getElementById('attackButtons').style.bottom = `${bottomPos}px`;
+        }
+        
+        function drawMecha(ctx, char, x, y, scale = 1, facing = 1) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.scale(facing * scale, scale);
+            const f = Math.sin(char.frame * 0.2 || 0) * 3;
+            ctx.fillStyle = char.colorMain; ctx.fillRect(-45, -70, 90, 110);
+            ctx.fillStyle = '#111133'; ctx.fillRect(-40, -65, 80, 20); ctx.fillRect(-40, 15, 80, 25);
+            ctx.fillStyle = char.colorAccent; ctx.fillRect(-48, -72, 96, 12);
+            ctx.fillStyle = char.colorMain; ctx.fillRect(-30, -105, 60, 45);
+            ctx.fillStyle = '#ffff80'; ctx.fillRect(-25, -115, 50, 18);
+            if (char.hasWings) {
+                ctx.fillStyle = char.colorAccent;
+                ctx.beginPath(); ctx.moveTo(-25, -120); ctx.lineTo(0, -145); ctx.lineTo(25, -120); ctx.fill();
+            } else {
+                ctx.fillStyle = '#ff4040'; ctx.fillRect(-12, -125, 24, 30);
+            }
+            const armAngle = (char.state === 'attack') ? -35 : 0;
+            ctx.save(); ctx.rotate(armAngle * Math.PI / 180);
+            ctx.fillStyle = char.colorMain; ctx.fillRect(-65, -55, 35, 25); ctx.fillRect(-65, -35, 30, 55);
+            ctx.fillStyle = char.colorAccent; ctx.fillRect(-75, -30, 15, 45); ctx.restore();
+            ctx.save(); ctx.rotate(-armAngle * Math.PI / 180);
+            ctx.fillStyle = char.colorMain; ctx.fillRect(30, -55, 35, 25); ctx.fillRect(35, -35, 30, 55);
+            ctx.fillStyle = char.colorAccent; ctx.fillRect(60, -30, 15, 45); ctx.restore();
+            if (char.state === 'attack') {
+                ctx.shadowBlur = 30; ctx.shadowColor = '#00ffff';
+                ctx.strokeStyle = '#00ffff'; ctx.lineWidth = 12;
+                ctx.beginPath(); ctx.moveTo(55, -45); ctx.lineTo(130, -45); ctx.stroke();
+                ctx.shadowBlur = 0; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4;
+                ctx.beginPath(); ctx.moveTo(55, -45); ctx.lineTo(130, -45); ctx.stroke();
+            }
+            const legBob = (char.state === 'walk') ? Math.sin(char.frame * 0.4) * 12 : 0;
+            ctx.fillStyle = char.colorMain;
+            ctx.fillRect(-42, 38, 22, 75); ctx.fillRect(-45, 105, 28, 20);
+            ctx.fillRect(20, 38 + legBob, 22, 75); ctx.fillRect(17, 105 + legBob, 28, 20);
+            if (char.hasWings) {
+                ctx.fillStyle = 'rgba(200,40,255,0.7)'; ctx.shadowBlur = 40; ctx.shadowColor = '#c040ff';
+                ctx.beginPath(); ctx.moveTo(-55, -40); ctx.lineTo(-110, -110); ctx.lineTo(-85, -25); ctx.fill();
+                ctx.beginPath(); ctx.moveTo(55, -40); ctx.lineTo(110, -110); ctx.lineTo(85, -25); ctx.fill();
+                ctx.shadowBlur = 0;
+            } else {
+                ctx.fillStyle = '#2040a0'; ctx.fillRect(-70, -65, 25, 80); ctx.fillRect(45, -65, 25, 80);
+                ctx.fillStyle = '#ff4040'; ctx.fillRect(-68, -75, 19, 20); ctx.fillRect(49, -75, 19, 20);
+            }
+            ctx.restore();
+        }
+        
+        function drawDragon(ctx, char, x, y, scale = 1, facing = 1) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.scale(facing * scale, scale);
+            const f = Math.sin((char.frame || 0) * 0.25) * 4;
+            ctx.fillStyle = char.colorMain; ctx.fillRect(-40, -60, 80, 90);
+            ctx.fillStyle = char.colorMain; ctx.fillRect(-55, -110, 50, 55);
+            ctx.fillStyle = '#ffdd88'; ctx.fillRect(-48, -125, 38, 22);
+            ctx.fillStyle = char.colorAccent;
+            ctx.beginPath(); ctx.moveTo(-40, -115); ctx.lineTo(-65, -145); ctx.lineTo(-35, -130); ctx.fill();
+            ctx.beginPath(); ctx.moveTo(-20, -115); ctx.lineTo(-5, -145); ctx.lineTo(-15, -130); ctx.fill();
+            ctx.shadowBlur = 35; ctx.shadowColor = char.colorAccent;
+            ctx.fillStyle = char.colorAccent;
+            ctx.beginPath(); ctx.moveTo(-35, -40); ctx.quadraticCurveTo(-120, -120, -95, -10); ctx.fill();
+            ctx.beginPath(); ctx.moveTo(35, -40); ctx.quadraticCurveTo(120, -120, 95, -10); ctx.fill();
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = char.colorMain;
+            ctx.beginPath(); ctx.moveTo(-35, 25); ctx.quadraticCurveTo(-90, 50 + f, -110, 70); ctx.lineTo(-95, 85); ctx.fill();
+            ctx.fillStyle = char.colorMain;
+            ctx.fillRect(-35, 28, 22, 65); ctx.fillRect(13, 28, 22, 65);
+            ctx.fillRect(-38, 88, 28, 18); ctx.fillRect(10, 88, 28, 18);
+            if (char.state === 'special' || char.state === 'drive') {
+                ctx.shadowBlur = 50; ctx.shadowColor = char.colorAccent;
+                ctx.fillStyle = char.colorAccent; ctx.fillRect(-60, -80, 120, 40); ctx.shadowBlur = 0;
+            }
+            ctx.restore();
+        }
+        
+        function createParticles(x, y, count, color) {
+            for (let i = 0; i < count; i++) {
+                particles.push({ x, y, vx: (Math.random()-0.5)*14, vy: (Math.random()-0.5)*14-4, life: 28+Math.random()*18, color, size: 5+Math.random()*9 });
+            }
+        }
+        
+        function updateCombo(p) {
+            p.comboTimer--;
+            if (p.comboTimer <= 0) p.combo = 0;
+            const comboEl = p === player ? document.getElementById('p1combo') : null;
+            if (comboEl) comboEl.textContent = p.combo > 2 ? `×${p.combo}` : '';
+        }
+        
+        function updatePlayer(p) {
+            const speed = 7.9;
+            const jumpPower = -19.2;
+            const char = p.charData;
+            
+            p.vx *= 0.83;
+            p.vy += GRAVITY;
+            
+            let moving = false;
+            
+            if (keys['a'] || keys['arrowleft']) { p.vx = -speed; p.facing = -1; moving = true; }
+            if (keys['d'] || keys['arrowright']) { p.vx = speed; p.facing = 1; moving = true; }
+            if ((keys['w'] || keys['arrowup']) && p.y >= GROUND_Y - p.height) { p.vy = jumpPower; p.state = 'jump'; }
+            
+            if (keys['j'] && p.attackCooldown <= 0) {
+                p.state = 'attack';
+                p.attackCooldown = (p.combo > 1) ? 8 : 13;
+                createParticles(p.x + (p.facing * 85), p.y + 45, 14, '#00ffff');
+                if (p.combo > 2) p.attackCooldown = 6;
+            }
+            if (keys['k'] && p.attackCooldown <= 5) {
+                p.state = 'attack';
+                p.attackCooldown = (p.combo > 1) ? 10 : 17;
+                projectiles.push({ x: p.x + (p.facing * 105), y: p.y + 42, vx: p.facing * 26, life: 14, owner: 1, type: 'saber', damage: 9 });
+            }
+            if (keys['l'] && p.specialCooldown <= 0) {
+                p.state = 'special';
+                p.specialCooldown = 48;
+                const isDragon = char && char.type === 'dragon';
+                if (isDragon) {
+                    const col = char.element === 'fire' ? '#ff8800' : '#00ddff';
+                    for (let i = 0; i < 12; i++) projectiles.push({ x: p.x + (p.facing * 70), y: p.y + 30 + i*8, vx: p.facing * (21 + Math.random()*8), life: 36, owner: 1, type: 'breath', damage: 4, color: col });
+                } else {
+                    projectiles.push({ x: p.x + (p.facing * 115), y: p.y + 38, vx: p.facing * 30, life: 24, owner: 1, type: 'beam', damage: 13 });
+                }
+            }
+            if (keys['f'] && p.driveCooldown <= 0) {
+                p.state = 'drive';
+                p.driveCooldown = 105;
+                createParticles(p.x, p.y + 60, 45, char && char.type === 'dragon' ? '#ffdd00' : '#00ffff');
+                if (char && char.type === 'dragon') {
+                    for (let i = 0; i < 18; i++) projectiles.push({ x: p.x + (p.facing * 80), y: p.y + 25 + i*7, vx: p.facing * 17, life: 44, owner: 1, type: 'breath', damage: 5, color: char.colorAccent });
+                } else {
+                    projectiles.push({ x: p.x + (p.facing * 125), y: p.y + 35, vx: p.facing * 34, life: 28, owner: 1, type: 'hyper', damage: 19 });
+                }
+            }
+            
+            p.x += p.vx;
+            p.y += p.vy;
+            
+            if (p.y > GROUND_Y - p.height) {
+                p.y = GROUND_Y - p.height;
+                p.vy = 0;
+                if (p.state === 'jump') p.state = moving ? 'walk' : 'idle';
+            }
+            
+            if (p.x < 80) p.x = 80;
+            if (p.x > BASE_W - 80 - p.width) p.x = BASE_W - 80 - p.width;
+            
+            if (p.attackCooldown > 0) p.attackCooldown--;
+            if (p.specialCooldown > 0) p.specialCooldown--;
+            if (p.driveCooldown > 0) p.driveCooldown--;
+            
+            if (['attack','special','drive'].includes(p.state)) {
+                p.frame++;
+                if (p.frame > 14) p.state = moving ? 'walk' : 'idle';
+            } else {
+                p.frame++;
+                if (!moving && p.state !== 'jump') p.state = 'idle';
+            }
+            
+            updateCombo(p);
+            document.getElementById('p1health').textContent = Math.max(0, Math.floor(player.health));
+            document.getElementById('p2health').textContent = Math.max(0, Math.floor(cpu.health));
+        }
+        
+        function updateCPU() {
+            const dist = Math.abs(cpu.x - player.x);
+            cpu.facing = player.x > cpu.x ? 1 : -1;
+            cpu.vx *= 0.81;
+            cpu.vy += GRAVITY;
+            
+            if (dist > 320) cpu.vx = cpu.facing * 6.6;
+            else if (dist < 145) cpu.vx = -cpu.facing * 5.2;
+            
+            if (Math.random() < 0.038) { cpu.state = 'attack'; cpu.attackCooldown = 12; createParticles(cpu.x + (cpu.facing * 85), cpu.y + 45, 12, '#ff4080'); }
+            if (Math.random() < 0.019 && cpu.attackCooldown <= 5) {
+                cpu.state = 'attack'; cpu.attackCooldown = 17;
+                projectiles.push({ x: cpu.x + (cpu.facing * 105), y: cpu.y + 42, vx: cpu.facing * 25, life: 13, owner: 2, type: 'saber', damage: 8.5 });
+            }
+            if (Math.random() < 0.013 && cpu.specialCooldown <= 0) {
+                cpu.state = 'special'; cpu.specialCooldown = 50;
+                const isDragon = cpu.charData && cpu.charData.type === 'dragon';
+                if (isDragon) {
+                    const col = cpu.charData.element === 'fire' ? '#ff8800' : '#00ddff';
+                    for (let i = 0; i < 11; i++) projectiles.push({ x: cpu.x + (cpu.facing * 70), y: cpu.y + 30 + i*8, vx: cpu.facing * (20 + Math.random()*7), life: 37, owner: 2, type: 'breath', damage: 4, color: col });
+                } else {
+                    projectiles.push({ x: cpu.x + (cpu.facing * 110), y: cpu.y + 38, vx: cpu.facing * 29, life: 23, owner: 2, type: 'beam', damage: 12.5 });
+                }
+            }
+            
+            if (Math.random() < 0.009 && cpu.driveCooldown <= 0) {
+                cpu.state = 'drive'; cpu.driveCooldown = 110;
+                createParticles(cpu.x, cpu.y + 60, 38, '#ff4080');
+            }
+            
+            if (Math.random() < 0.024 && cpu.y >= GROUND_Y - cpu.height) cpu.vy = -18.8;
+            
+            cpu.x += cpu.vx;
+            cpu.y += cpu.vy;
+            
+            if (cpu.y > GROUND_Y - cpu.height) { cpu.y = GROUND_Y - cpu.height; cpu.vy = 0; }
+            if (cpu.x < 80) cpu.x = 80;
+            if (cpu.x > BASE_W - 80 - cpu.width) cpu.x = BASE_W - 80 - cpu.width;
+            
+            if (cpu.attackCooldown > 0) cpu.attackCooldown--;
+            if (cpu.specialCooldown > 0) cpu.specialCooldown--;
+            if (cpu.driveCooldown > 0) cpu.driveCooldown--;
+            
+            if (['attack','special','drive'].includes(cpu.state)) {
+                cpu.frame++;
+                if (cpu.frame > 14) cpu.state = 'idle';
+            } else cpu.frame++;
+            
+            updateCombo(cpu);
+        }
+        
+        function checkCollisions() {
+            for (let i = projectiles.length - 1; i >= 0; i--) {
+                const p = projectiles[i];
+                p.x += p.vx || 0;
+                p.life--;
+                if (p.life <= 0) { projectiles.splice(i, 1); continue; }
+                
+                const hitPlayer = p.owner === 2 && p.x > player.x && p.x < player.x + player.width && p.y > player.y && p.y < player.y + player.height;
+                const hitCPU = p.owner === 1 && p.x > cpu.x && p.x < cpu.x + cpu.width && p.y > cpu.y && p.y < cpu.y + cpu.height;
+                
+                if (hitPlayer) {
+                    player.health -= p.damage || 6.5;
+                    player.comboTimer = 110;
+                    player.combo++;
+                    createParticles(p.x, p.y, 22, '#ff4040');
+                    projectiles.splice(i, 1);
+                    if (player.health <= 0) triggerRoundEnd();
+                }
+                if (hitCPU) {
+                    cpu.health -= p.damage || 6.5;
+                    cpu.comboTimer = 110;
+                    cpu.combo++;
+                    createParticles(p.x, p.y, 22, '#00ffff');
+                    projectiles.splice(i, 1);
+                    if (cpu.health <= 0) triggerRoundEnd();
+                }
+            }
+            
+            if (player.state === 'attack' && player.attackCooldown > 4) {
+                if (Math.abs(player.x + player.facing * 95 - cpu.x) < 135 && Math.abs(player.y - cpu.y) < 120) {
+                    cpu.health -= 3.6;
+                    cpu.vx += player.facing * 9.5;
+                    createParticles(cpu.x + 55, cpu.y + 55, 14, '#ff4040');
+                    cpu.comboTimer = 110; cpu.combo++;
+                }
+            }
+            if (cpu.state === 'attack' && cpu.attackCooldown > 4) {
+                if (Math.abs(cpu.x + cpu.facing * 95 - player.x) < 135 && Math.abs(cpu.y - player.y) < 120) {
+                    player.health -= 3.6;
+                    player.vx += cpu.facing * 9.5;
+                    createParticles(player.x + 55, player.y + 55, 14, '#00ffff');
+                    player.comboTimer = 110; player.combo++;
+                }
+            }
+        }
+        
+        function triggerRoundEnd() {
+            isRoundOver = true;
+            if (player.health <= 0) {
+                roundWinsC++;
+                message = 'ROUND LOST';
+            } else {
+                roundWinsP++;
+                message = 'ROUND WON!';
+            }
+            messageTimer = 110;
+            roundsPlayed++;
+        }
+        
+        function updateParticles() {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx; p.y += p.vy; p.vy += 0.48; p.life--; p.size *= 0.94;
+                if (p.life <= 0 || p.size < 1) particles.splice(i, 1);
+            }
+        }
+        
+        function drawBackground() {
+            if (!selectedStage) return;
+            ctx.fillStyle = selectedStage.bgColor;
+            ctx.fillRect(0, 0, BASE_W, BASE_H);
+            const grad = ctx.createLinearGradient(0, 280, 0, BASE_H);
+            grad.addColorStop(0, 'rgba(255,100,255,0.25)');
+            grad.addColorStop(1, 'rgba(0,255,255,0.25)');
+            ctx.fillStyle = grad; ctx.fillRect(0, 280, BASE_W, BASE_H - 280);
+            ctx.fillStyle = selectedStage.floorColor;
+            ctx.fillRect(0, GROUND_Y, BASE_W, BASE_H - GROUND_Y);
+            
+            if (selectedStage.extra === 'grid') {
+                ctx.strokeStyle = 'rgba(0,255,255,0.35)'; ctx.lineWidth = 3;
+                for (let i = 60; i < BASE_W; i += 60) { ctx.beginPath(); ctx.moveTo(i, GROUND_Y); ctx.lineTo(i, BASE_H); ctx.stroke(); }
+            }
+            if (selectedStage.extra === 'trees') {
+                ctx.fillStyle = '#003300'; ctx.fillRect(80, GROUND_Y-140, 60, 160); ctx.fillRect(1100, GROUND_Y-140, 60, 160);
+            }
+            if (selectedStage.extra === 'neon') {
+                ctx.shadowBlur = 30; ctx.shadowColor = '#f0f'; ctx.fillStyle = '#f0f';
+                ctx.fillRect(120, 340, 80, 8); ctx.fillRect(1080, 340, 80, 8); ctx.shadowBlur = 0;
+            }
+            if (selectedStage.extra === 'stars') {
+                ctx.fillStyle = '#fff';
+                for (let i = 0; i < 80; i++) ctx.fillRect((i*17)%BASE_W, 80+(i*7)%220, 2, 2);
+            }
+            
+            ctx.shadowBlur = 55; ctx.shadowColor = '#0ff'; ctx.fillStyle = '#0ff';
+            ctx.font = '900 52px Courier Prime'; ctx.textAlign = 'center';
+            ctx.fillText('MECHA MAYHEM', BASE_W/2, 85); ctx.shadowBlur = 0;
+        }
+        
+        function draw() {
+            ctx.clearRect(0, 0, BASE_W, BASE_H);
+            
+            if (gameState === 'fighting') {
+                drawBackground();
+                
+                ctx.fillStyle = '#0ff';
+                ctx.font = 'bold 26px Courier Prime';
+                ctx.textAlign = 'left';
+                ctx.fillText(`BATTLE ${currentBattle}/8`, 70, 48);
+                ctx.textAlign = 'right';
+                ctx.fillText(`ROUND ${roundsPlayed + 1}/2`, BASE_W - 70, 48);
+                ctx.textAlign = 'center';
+                ctx.fillText(`${roundWinsP} - ${roundWinsC}`, BASE_W/2, 82);
+                
+                if (player.charData) player.charData.draw(ctx, player.charData, player.x + player.width/2, player.y + player.height/2 + 10, 1, player.facing);
+                if (cpu.charData) cpu.charData.draw(ctx, cpu.charData, cpu.x + cpu.width/2, cpu.y + cpu.height/2 + 10, 1, cpu.facing);
+                
+                ctx.shadowBlur = 25;
+                for (let p of projectiles) {
+                    if (p.type === 'breath' || p.type === 'hyper') {
+                        ctx.shadowColor = p.color || '#00ffff';
+                        ctx.fillStyle = p.color || '#00ffff';
+                        ctx.fillRect(p.x-18, p.y-10, 48, 22);
+                    } else {
+                        ctx.shadowColor = '#fff'; ctx.fillStyle = '#fff';
+                        ctx.fillRect(p.x-10, p.y-6, 28, 14);
+                    }
+                }
+                ctx.shadowBlur = 0;
+                
+                for (let p of particles) {
+                    ctx.globalAlpha = p.life / 35;
+                    ctx.fillStyle = p.color;
+                    ctx.fillRect(p.x, p.y, p.size, p.size);
+                }
+                ctx.globalAlpha = 1;
+                
+                if (messageTimer > 0) {
+                    ctx.fillStyle = 'rgba(0,0,0,0.65)';
+                    ctx.fillRect(0, 210, BASE_W, 140);
+                    ctx.fillStyle = message.includes('WON') ? '#0f0' : '#f00';
+                    ctx.font = '900 58px Courier Prime';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(message, BASE_W/2, 295);
+                }
+                
+                if (gameOver) {
+                    ctx.fillStyle = 'rgba(0,0,0,0.88)';
+                    ctx.fillRect(0, 0, BASE_W, BASE_H);
+                    ctx.shadowBlur = 65; ctx.shadowColor = '#f0f';
+                    ctx.fillStyle = '#f0f';
+                    ctx.font = '900 95px Courier Prime';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(winner, BASE_W/2, 310);
+                    ctx.shadowBlur = 0;
+                    ctx.font = 'bold 34px Courier Prime';
+                    ctx.fillStyle = '#0ff';
+                    ctx.fillText('TAP TO RESTART CAMPAIGN', BASE_W/2, 420);
+                }
+                return;
+            }
+            
+            drawBackground();
+            ctx.fillStyle = 'rgba(10,10,40,0.92)';
+            ctx.fillRect(0, 0, BASE_W, BASE_H);
+            ctx.fillStyle = '#0ff';
+            ctx.font = '900 68px Courier Prime';
+            ctx.textAlign = 'center';
+            
+            if (gameState === 'title') {
+                ctx.fillText('MECHA MAYHEM', BASE_W/2, 230);
+                ctx.font = 'bold 32px Courier Prime';
+                ctx.fillStyle = '#ff0';
+                ctx.fillText('8 BATTLES • 2 ROUNDS EACH', BASE_W/2, 310);
+                ctx.fillStyle = '#0ff';
+                ctx.fillText('TAP TO START', BASE_W/2, 430);
+            }
+            
+            if (gameState === 'charSelect') {
+                ctx.fillText('CHOOSE YOUR FIGHTER', BASE_W/2, 95);
+                ctx.font = 'bold 24px Courier Prime';
+                ctx.fillStyle = '#f0f';
+                ctx.fillText('DRAGONS VS ROBOTS • RANDOM CPU EACH BATTLE', BASE_W/2, 135);
+                
+                const gridX = 105;
+                let idx = 0;
+                for (let char of roster) {
+                    const sx = gridX + (idx % 5) * 210;
+                    const sy = 185 + Math.floor(idx / 5) * 215;
+                    ctx.fillStyle = '#111133';
+                    ctx.fillRect(sx, sy, 160, 185);
+                    ctx.strokeStyle = '#0ff';
+                    ctx.lineWidth = 6;
+                    ctx.strokeRect(sx, sy, 160, 185);
+                    char.draw(ctx, char, sx + 80, sy + 92, 0.46, 1);
+                    ctx.fillStyle = '#0ff';
+                    ctx.font = 'bold 16px Courier Prime';
+                    ctx.fillText(char.name, sx + 80, sy + 200);
+                    idx++;
+                }
+                
+                ctx.fillStyle = '#f0f';
+                ctx.fillText('CUSTOM DRAGONS (Tap slot to upload JSON)', BASE_W/2, 610);
+                for (let i = 0; i < 5; i++) {
+                    const sx = 165 + i * 170;
+                    ctx.fillStyle = '#331133';
+                    ctx.fillRect(sx, 635, 130, 58);
+                    ctx.strokeStyle = '#ff00ff';
+                    ctx.lineWidth = 5;
+                    ctx.strokeRect(sx, 635, 130, 58);
+                    ctx.fillStyle = '#ff0';
+                    ctx.font = 'bold 14px Courier Prime';
+                    ctx.fillText(customCharacters[i] ? customCharacters[i].name : 'TAP TO UPLOAD', sx + 65, 670);
+                    if (customCharacters[i]) customCharacters[i].draw(ctx, customCharacters[i], sx + 65, 662, 0.28, 1);
+                }
+            }
+        }
+        
+        function pickRandomCPU() {
+            let filtered = roster.filter(c => c.id !== (player.charData ? player.charData.id : 0));
+            cpu.charData = filtered[Math.floor(Math.random() * filtered.length)];
+            cpu.colorMain = cpu.charData.colorMain;
+            cpu.colorAccent = cpu.charData.colorAccent;
+        }
+        
+        function startCampaign() {
+            gameState = 'fighting';
+            currentBattle = 1;
+            roundsPlayed = 0;
+            roundWinsP = 0;
+            roundWinsC = 0;
+            message = '';
+            messageTimer = 0;
+            isRoundOver = false;
+            
+            pickRandomCPU();
+            resetForNewRound();
+            
+            document.getElementById('ui').style.display = 'flex';
+            document.getElementById('instructions').style.display = 'block';
+            document.getElementById('instructions').innerHTML = `8 BATTLES • 2 ROUNDS EACH<br>WIN MORE ROUNDS TO ADVANCE!`;
+            document.getElementById('mobileControls').style.display = 'block';
+        }
+        
+        function resetForNewRound() {
+            player.health = 100;
+            cpu.health = 100;
+            player.x = 300;
+            cpu.x = 880;
+            player.vx = player.vy = 0;
+            cpu.vx = cpu.vy = 0;
+            projectiles = [];
+            particles = [];
+            isRoundOver = false;
+            player.state = 'idle';
+            cpu.state = 'idle';
+        }
+        
+        function handleInput(clientX, clientY) {
+            const rect = canvas.getBoundingClientRect();
+            const mx = (clientX - rect.left) * (BASE_W / rect.width);
+            const my = (clientY - rect.top) * (BASE_H / rect.height);
+            
+            if (gameOver) {
+                resetGame();
+                return;
+            }
+            
+            if (gameState === 'title') {
+                gameState = 'charSelect';
+                return;
+            }
+            
+            if (gameState === 'charSelect') {
+                let idx = 0;
+                for (let char of roster) {
+                    const sx = 105 + (idx % 5) * 210;
+                    const sy = 185 + Math.floor(idx / 5) * 215;
+                    if (mx > sx && mx < sx + 160 && my > sy && my < sy + 185) {
+                        selectedPlayerChar = char;
+                        player.charData = char;
+                        player.colorMain = char.colorMain;
+                        player.colorAccent = char.colorAccent;
+                        startCampaign();
+                        return;
+                    }
+                    idx++;
+                }
+                
+                for (let i = 0; i < 5; i++) {
+                    const sx = 165 + i * 170;
+                    if (mx > sx && mx < sx + 130 && my > 635 && my < 693) {
+                        if (customCharacters[i]) {
+                            selectedPlayerChar = customCharacters[i];
+                            player.charData = customCharacters[i];
+                            player.colorMain = customCharacters[i].colorMain;
+                            player.colorAccent = customCharacters[i].colorAccent;
+                            startCampaign();
+                        } else {
+                            document.getElementById('customUpload').click();
+                        }
+                        return;
+                    }
+                }
+            }
+        }
+        
+        function handleCustomUpload(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(ev) {
+                try {
+                    const json = JSON.parse(ev.target.result);
+                    const newDragon = {
+                        id: 100 + customCharacters.length,
+                        name: json.name || "CUSTOM DRAGON",
+                        type: "dragon",
+                        element: json.element || "void",
+                        colorMain: json.colorMain,
+                        colorAccent: json.colorAccent || '#ffdd00',
+                        draw: drawDragon
+                    };
+                    if (customCharacters.length >= 5) customCharacters.shift();
+                    customCharacters.push(newDragon);
+                    alert(`✅ ${newDragon.name} added!`);
+                } catch (err) {
+                    alert('❌ Invalid JSON format');
+                }
+            };
+            reader.readAsText(file);
+        }
+        
+        function endBattle() {
+            const playerWonBattle = roundWinsP >= roundWinsC;
+            message = playerWonBattle ? `BATTLE ${currentBattle} WON!` : `BATTLE ${currentBattle} LOST`;
+            messageTimer = 160;
+            isRoundOver = true;
+            
+            if (currentBattle < maxBattles) {
+                currentBattle++;
+                pickRandomCPU();
+                roundsPlayed = 0;
+                roundWinsP = 0;
+                roundWinsC = 0;
+            } else {
+                gameOver = true;
+                winner = 'CAMPAIGN COMPLETE!';
+            }
+        }
+        
+        function resetGame() {
+            gameState = 'title';
+            currentBattle = 1;
+            roundsPlayed = 0;
+            roundWinsP = 0;
+            roundWinsC = 0;
+            message = '';
+            messageTimer = 0;
+            isRoundOver = false;
+            document.getElementById('ui').style.display = 'none';
+            document.getElementById('instructions').style.display = 'none';
+            document.getElementById('mobileControls').style.display = 'none';
+        }
+        
+        function initTouchControls() {
+            const container = document.getElementById('joystickContainer');
+            const inner = document.getElementById('joystickInner');
+            
+            function handleJoystick(clientX, clientY) {
+                const rect = container.getBoundingClientRect();
+                let dx = clientX - (rect.left + rect.width / 2);
+                let dy = clientY - (rect.top + rect.height / 2);
+                const max = 72 * controlScale;
+                const dist = Math.hypot(dx, dy);
+                if (dist > max) {
+                    const angle = Math.atan2(dy, dx);
+                    dx = Math.cos(angle) * max;
+                    dy = Math.sin(angle) * max;
+                }
+                inner.style.transform = `translate(${dx}px, ${dy}px)`;
+                
+                keys['a'] = dx < -22 * controlScale;
+                keys['d'] = dx > 22 * controlScale;
+                keys['w'] = dy < -38 * controlScale;
+            }
+            
+            container.addEventListener('touchstart', e => {
+                e.preventDefault();
+                joystickActive = true;
+                handleJoystick(e.touches[0].clientX, e.touches[0].clientY);
+            }, { passive: false });
+            
+            container.addEventListener('touchmove', e => {
+                e.preventDefault();
+                if (joystickActive) handleJoystick(e.touches[0].clientX, e.touches[0].clientY);
+            }, { passive: false });
+            
+            container.addEventListener('touchend', () => {
+                joystickActive = false;
+                inner.style.transform = 'translate(-50%, -50%)';
+                keys['a'] = keys['d'] = keys['w'] = false;
+            });
+            
+            const btns = { btnLight: 'j', btnMedium: 'k', btnSpecial: 'l', btnDrive: 'f' };
+            Object.keys(btns).forEach(id => {
+                const btn = document.getElementById(id);
+                const key = btns[id];
+                btn.addEventListener('touchstart', e => { e.preventDefault(); keys[key] = true; }, { passive: false });
+                btn.addEventListener('touchend', e => { e.preventDefault(); keys[key] = false; });
+                btn.addEventListener('mousedown', () => keys[key] = true);
+                btn.addEventListener('mouseup', () => keys[key] = false);
+                btn.addEventListener('mouseleave', () => keys[key] = false);
+            });
+        }
+        
+        function gameLoop() {
+            if (gameState === 'fighting' && !gameOver) {
+                if (!isRoundOver) {
+                    updatePlayer(player);
+                    updateCPU();
+                    checkCollisions();
+                    updateParticles();
+                } else {
+                    if (messageTimer > 0) messageTimer--;
+                    if (messageTimer <= 0) {
+                        if (roundsPlayed < 2) {
+                            resetForNewRound();
+                        } else {
+                            endBattle();
+                        }
+                    }
+                }
+            }
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+        
+        function handlePointer(e) {
+            e.preventDefault();
+            const touch = e.touches ? e.touches[0] : e;
+            handleInput(touch.clientX, touch.clientY);
+        }
+        
+        canvas.addEventListener('click', handlePointer);
+        canvas.addEventListener('touchstart', handlePointer, { passive: false });
+        
+        document.getElementById('customUpload').addEventListener('change', handleCustomUpload);
+        window.addEventListener('resize', () => {
+            resizeCanvas();
+        });
+        
+        console.log('%c✅ FULLY ADAPTIVE MOBILE FIGHTING GAME READY — Canvas + Touch Controls scale perfectly to any screen size', 'color:#0ff;font-size:18px');
+        
+        resizeCanvas();
+        initTouchControls();
+        gameLoop();
+    </script>
+</body>
+</html>
